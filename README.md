@@ -85,6 +85,5 @@ frontend/           Web app and nginx gateway
 db/                 PostgreSQL initialization
 k8s/                Kubernetes manifests
 deploy/aws/         EC2 deployment script
-loadtest/           Load testing tools and results
 docker-compose.yml  Local Docker setup
 ```

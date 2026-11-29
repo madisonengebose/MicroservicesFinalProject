@@ -1,0 +1,54 @@
+# nginx serves the static web app AND acts as the API gateway, so the browser
+# only ever talks to one origin (no CORS needed).
+#
+# The official nginx image fills in ${PAINT_UPSTREAM} / ${PALETTE_UPSTREAM} /
+# ${NGINX_LOCAL_RESOLVERS} at container start (see Dockerfile). Upstreams are
+# held in variables so nginx resolves them per request (cached 10 s) instead of
+# once at startup: it no longer crashes if a service isn't up yet, and newly
+# scaled replicas are picked up automatically.
+server {
+    listen 8080;
+    server_name _;
+    client_max_body_size 12m;
+
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+    resolver_timeout 5s;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_read_timeout 60s;
+
+    # /api/palette/* -> palette-service:/palette/*
+    location /api/palette/ {
+        set $palette_upstream http://${PALETTE_UPSTREAM};
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass $palette_upstream;
+    }
+
+    # /api/* -> paint-service:/*
+    location /api/ {
+        set $paint_upstream http://${PAINT_UPSTREAM};
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass $paint_upstream;
+    }
+
+    location = /healthz { return 200 "ok\n"; }
+
+    # Revalidate the app's own files on every load (cheap 304s via ETag), so a
+    # redeploy is picked up immediately instead of serving a stale cached copy.
+    # (add_header in a location replaces the server-level ones, so repeat them.)
+    location / {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy same-origin always;
+        try_files $uri $uri/ /index.html;
+    }
+}

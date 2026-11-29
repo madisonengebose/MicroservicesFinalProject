@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paint-service
+  namespace: paint-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: paint-service }
+  template:
+    metadata:
+      labels: { app: paint-service }
+    spec:
+      containers:
+        - name: paint-service
+          image: paint-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          env:
+            - { name: WORKERS, value: "1" }
+            - { name: ROOT_PATH, value: /api }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: app-secrets, key: PAINT_DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: app-secrets, key: JWT_SECRET } }
+            - name: ADMIN_USERNAME
+              valueFrom: { secretKeyRef: { name: app-secrets, key: ADMIN_USERNAME } }
+            - name: ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: app-secrets, key: ADMIN_PASSWORD } }
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paint-service
+  namespace: paint-app
+spec:
+  selector: { app: paint-service }
+  ports: [{ port: 8000, targetPort: 8000 }]

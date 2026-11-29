@@ -1,0 +1,59 @@
+# Paint Match - local / single-VM deployment
+#   docker compose up --build            -> http://localhost:8080
+#   docker compose up -d --scale palette-service=3   (scale the CPU-heavy service)
+
+services:
+  db:
+    restart: unless-stopped   # come back up after a reboot or instance restart
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devpassword}
+      POSTGRES_DB: paints
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d paints"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  paint-service:
+    restart: unless-stopped   # come back up after a reboot or instance restart
+    build: ./paint-service
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:${POSTGRES_PASSWORD:-devpassword}@db:5432/paints
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin12345}
+      WORKERS: 2
+      ROOT_PATH: /api
+    depends_on:
+      db:
+        condition: service_healthy
+
+  palette-service:
+    restart: unless-stopped   # come back up after a reboot or instance restart
+    build: ./palette-service
+    environment:
+      DATABASE_URL: postgresql+psycopg://app:${POSTGRES_PASSWORD:-devpassword}@db:5432/palette
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+      PAINT_SERVICE_URL: http://paint-service:8000
+      WORKERS: 2
+      ROOT_PATH: /api
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    restart: unless-stopped   # come back up after a reboot or instance restart
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      - paint-service
+      - palette-service
+
+volumes:
+  pgdata:

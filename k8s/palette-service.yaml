@@ -1,0 +1,60 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: palette-service
+  namespace: paint-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: palette-service }
+  template:
+    metadata:
+      labels: { app: palette-service }
+    spec:
+      containers:
+        - name: palette-service
+          image: palette-service:1.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          env:
+            - { name: WORKERS, value: "1" }
+            - { name: ROOT_PATH, value: /api }
+            - { name: PAINT_SERVICE_URL, value: "http://paint-service:8000" }
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: app-secrets, key: PALETTE_DATABASE_URL } }
+            - name: JWT_SECRET
+              valueFrom: { secretKeyRef: { name: app-secrets, key: JWT_SECRET } }
+          readinessProbe:
+            httpGet: { path: /palette/health, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /palette/health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 250m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: palette-service
+  namespace: paint-app
+spec:
+  selector: { app: palette-service }
+  ports: [{ port: 8000, targetPort: 8000 }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: palette-service
+  namespace: paint-app
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: palette-service }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 60 }

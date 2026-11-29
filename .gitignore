@@ -1,0 +1,10 @@
+.env
+*.pem
+k8s/secret.yaml
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+*.db
